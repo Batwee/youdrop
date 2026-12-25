@@ -85,3 +85,29 @@ jobs:
           name: youdrop-macos-universal
           path: dist/youdrop-universal
           if-no-files-found: error
+
+  release:
+    name: Release (Windows .exe)
+    needs: windows
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Rename assets
+        run: |
+          mv dist/youdrop-x86_64-pc-windows-msvc.exe dist/YouDrop.exe
+          mv dist/youdrop-aarch64-pc-windows-msvc.exe dist/YouDrop-arm64.exe
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/YouDrop.exe
+            dist/YouDrop-arm64.exe
+          generate_release_notes: true

@@ -375,16 +375,17 @@ impl App {
 
     /// Traduit le formulaire en configuration de pipeline.
     fn build_config(&self) -> PipelineConfig {
-        let mut config = PipelineConfig::default();
-        config.out_dir = absolutize(&self.out_dir);
-        config.format = self.format;
         // Nommage et rangement figés : une seule convention « Artiste - Titre »
         // et tous les fichiers à plat dans le dossier de sortie.
-        config.naming = NamingScheme::ArtistTitle;
-        config.layout = FolderLayout::Flat;
-        config.concurrency = self.concurrency as usize;
-        config.embed_cover = self.embed_cover;
-        config
+        PipelineConfig {
+            out_dir: absolutize(&self.out_dir),
+            format: self.format,
+            naming: NamingScheme::ArtistTitle,
+            layout: FolderLayout::Flat,
+            concurrency: self.concurrency as usize,
+            embed_cover: self.embed_cover,
+            ..Default::default()
+        }
     }
 
     /// Charge la playlist de démonstration (aucun fichier requis).

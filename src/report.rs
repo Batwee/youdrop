@@ -83,10 +83,6 @@ impl TrackReport {
             diagnostic: None,
         }
     }
-
-    pub fn is_issue(&self) -> bool {
-        matches!(self.status, TrackStatus::Failed)
-    }
 }
 
 /// Compteurs agrégés du rapport.
@@ -164,13 +160,5 @@ impl Report {
             std::fs::create_dir_all(parent).map_err(|e| Error::io(parent, e))?;
         }
         std::fs::write(path, json).map_err(|e| Error::io(path, e))
-    }
-
-    /// Chemins des pistes réellement écrites sur le disque.
-    pub fn written_files(&self) -> impl Iterator<Item = &str> {
-        self.tracks
-            .iter()
-            .filter(|track| matches!(track.status, TrackStatus::Success))
-            .filter_map(|track| track.output_path.as_deref())
     }
 }

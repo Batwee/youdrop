@@ -79,11 +79,56 @@ jobs:
           chmod +x dist/youdrop-universal
           lipo -info dist/youdrop-universal
 
+      - name: Build .app bundle
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          APP="dist/YouDrop.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp dist/youdrop-universal "$APP/Contents/MacOS/youdrop"
+          chmod +x "$APP/Contents/MacOS/youdrop"
+          cp assets/icon.icns "$APP/Contents/Resources/icon.icns"
+          cat > "$APP/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key>
+            <string>YouDrop</string>
+            <key>CFBundleDisplayName</key>
+            <string>YouDrop</string>
+            <key>CFBundleExecutable</key>
+            <string>youdrop</string>
+            <key>CFBundleIdentifier</key>
+            <string>com.batwee.youdrop</string>
+            <key>CFBundleVersion</key>
+            <string>${VERSION}</string>
+            <key>CFBundleShortVersionString</key>
+            <string>${VERSION}</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>CFBundleIconFile</key>
+            <string>icon.icns</string>
+            <key>LSMinimumSystemVersion</key>
+            <string>11.0</string>
+            <key>NSHighResolutionCapable</key>
+            <true/>
+            <key>LSApplicationCategoryType</key>
+            <string>public.app-category.utilities</string>
+          </dict>
+          </plist>
+          PLIST
+          codesign --force --deep --sign - "$APP"
+
+      - name: Zip .app
+        run: |
+          cd dist
+          zip -r --symlinks YouDrop-macos-universal.zip YouDrop.app
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: youdrop-macos-universal
-          path: dist/youdrop-universal
+          path: dist/YouDrop-macos-universal.zip
           if-no-files-found: error
 
   release:
@@ -103,8 +148,6 @@ jobs:
         run: |
           mv dist/youdrop-x86_64-pc-windows-msvc.exe dist/YouDrop.exe
           mv dist/youdrop-aarch64-pc-windows-msvc.exe dist/YouDrop-arm64.exe
-          mv dist/youdrop-universal dist/YouDrop-macos-universal
-          chmod +x dist/YouDrop-macos-universal
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
@@ -112,5 +155,5 @@ jobs:
           files: |
             dist/YouDrop.exe
             dist/YouDrop-arm64.exe
-            dist/YouDrop-macos-universal
+            dist/YouDrop-macos-universal.zip
           generate_release_notes: true

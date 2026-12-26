@@ -87,8 +87,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    name: Release (Windows .exe)
-    needs: windows
+    name: Release (Windows + macOS)
+    needs: [windows, macos]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -103,6 +103,8 @@ jobs:
         run: |
           mv dist/youdrop-x86_64-pc-windows-msvc.exe dist/YouDrop.exe
           mv dist/youdrop-aarch64-pc-windows-msvc.exe dist/YouDrop-arm64.exe
+          mv dist/youdrop-universal dist/YouDrop-macos-universal
+          chmod +x dist/YouDrop-macos-universal
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
@@ -110,4 +112,5 @@ jobs:
           files: |
             dist/YouDrop.exe
             dist/YouDrop-arm64.exe
+            dist/YouDrop-macos-universal
           generate_release_notes: true

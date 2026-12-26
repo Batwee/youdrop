@@ -22,9 +22,10 @@
 //! ([`crate::matcher::is_clip`]) : [`YtDlpProvider::describe`] récupère cette
 //! description via une requête de métadonnées, avant tout téléchargement.
 //!
-//! Prérequis : `yt-dlp` (binaire sur le `PATH`, ou chemin via `YOUDROP_YTDLP`) et
-//! `ffmpeg` pour le ré-encodage (`--audio-format`). Désactivable en définissant
-//! `YOUDROP_YTDLP` sur une chaîne vide.
+//! Prérequis : `yt-dlp` — résolu depuis le `PATH` **complété** des dossiers
+//! d'installation usuels (`~/.local/bin`, Homebrew, Winget…), ou chemin explicite
+//! via `YOUDROP_YTDLP` — et `ffmpeg` pour le ré-encodage (`--audio-format`).
+//! Désactivable en définissant `YOUDROP_YTDLP` sur une chaîne vide.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -69,9 +70,16 @@ pub struct YtDlpProvider {
 
 impl YtDlpProvider {
     /// Construit le provider après avoir vérifié que le binaire répond.
+    ///
+    /// Le nom configuré est d'abord résolu en chemin (voir
+    /// [`crate::provider::resolve_program`]) : une application lancée hors
+    /// shell ne voit pas les dossiers d'installation habituels.
     pub async fn new(binary: impl Into<String>, format: OutputFormat) -> Result<Self> {
+        let requested = binary.into();
         let provider = Self {
-            binary: binary.into(),
+            binary: crate::provider::resolve_program(&requested)
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or(requested),
             format,
             search_results: DEFAULT_SEARCH_RESULTS,
         };
@@ -498,6 +506,14 @@ pub(crate) async fn run(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+
+    // `yt-dlp` cherche `ffmpeg` et son runtime JavaScript dans le `PATH` hérité :
+    // on le lui transmet complété des dossiers d'installation usuels, sans quoi
+    // une application lancée hors shell échouerait sur une machine pourtant
+    // correctement équipée.
+    if let Some(path) = crate::provider::augmented_path() {
+        command.env("PATH", path);
+    }
 
     // Aucune fenêtre de console ne doit s'afficher pour l'utilisateur : le
     // binaire est lancé en mode « sans fenêtre » (et ses enfants — ffmpeg —

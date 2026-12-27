@@ -29,6 +29,7 @@ use youdrop::report::{ReportSummary, TrackStatus};
 use youdrop::youtube::YouTubeClient;
 
 use crate::cli::{describe_error, Cli, NO_PROVIDER_HELP};
+use crate::settings::Settings;
 
 // ---------------------------------------------------------------------------
 // Palette (identique à la maquette HTML)
@@ -327,12 +328,38 @@ impl App {
         configure_style(&cc.egui_ctx);
         install_symbol_font(&cc.egui_ctx);
         let config = initial.to_config();
-        // Sans dossier imposé en ligne de commande, la playlist est produite sur
-        // le Bureau (dans un sous-dossier portant le nom de la playlist).
-        let out_dir = if initial.out.is_none() {
-            default_output_dir()
-        } else {
+        // Réglages enregistrés lors des lancements précédents ; la ligne de
+        // commande reste prioritaire sur eux.
+        let settings = Settings::load();
+        // Sans dossier imposé en ligne de commande, on reprend celui du dernier
+        // lancement, à défaut le Bureau (dans un sous-dossier portant le nom de
+        // la playlist).
+        let out_dir = if initial.out.is_some() {
             config.out_dir.clone()
+        } else {
+            settings
+                .out_dir
+                .as_deref()
+                .map(PathBuf::from)
+                .unwrap_or_else(default_output_dir)
+        };
+        let format = if initial.format.is_some() {
+            config.format
+        } else {
+            settings.format.unwrap_or(config.format)
+        };
+        let concurrency = if initial.concurrency.is_some() {
+            config.normalized_concurrency() as u32
+        } else {
+            settings
+                .concurrency
+                .unwrap_or(config.normalized_concurrency() as u32)
+                .clamp(1, 8)
+        };
+        let embed_cover = if initial.no_cover {
+            false
+        } else {
+            settings.embed_cover.unwrap_or(config.embed_cover)
         };
         let (sender, receiver) = mpsc::unbounded_channel();
 
@@ -344,10 +371,10 @@ impl App {
             rows: Vec::new(),
             started: Vec::new(),
             out_dir: out_dir.to_string_lossy().to_string(),
-            format: config.format,
-            lossless: config.format != OutputFormat::Mp3,
-            concurrency: config.normalized_concurrency() as u32,
-            embed_cover: config.embed_cover,
+            format,
+            lossless: format != OutputFormat::Mp3,
+            concurrency,
+            embed_cover,
             thumbnails: HashMap::new(),
             thumbnail_requests: HashSet::new(),
             dropzone_hovered: false,
@@ -386,6 +413,20 @@ impl App {
             embed_cover: self.embed_cover,
             ..Default::default()
         }
+    }
+
+    /// Enregistre les réglages de l'interface (écriture « au mieux »).
+    ///
+    /// Appelé dès qu'un réglage change : les valeurs sont ainsi conservées même
+    /// si l'application est fermée brutalement.
+    fn save_settings(&self) {
+        Settings {
+            out_dir: Some(self.out_dir.clone()),
+            format: Some(self.format),
+            concurrency: Some(self.concurrency),
+            embed_cover: Some(self.embed_cover),
+        }
+        .save();
     }
 
     /// Charge la playlist de démonstration (aucun fichier requis).
@@ -789,6 +830,9 @@ impl App {
     }
 
     fn settings_card(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        // Tout changement de réglage est enregistré à la fin de la carte, une
+        // seule écriture disque par image où l'utilisateur agit.
+        let mut changed = false;
         card(ui, |ui| {
             ui.label(
                 RichText::new("Paramètres d'export")
@@ -811,14 +855,20 @@ impl App {
                             .pick_folder()
                         {
                             self.out_dir = dir.to_string_lossy().to_string();
+                            changed = true;
                         }
                     }
-                    ui.add_enabled(
-                        !self.running,
-                        egui::TextEdit::singleline(&mut self.out_dir)
-                            .desired_width(ui.available_width())
-                            .font(egui::TextStyle::Small),
-                    );
+                    if ui
+                        .add_enabled(
+                            !self.running,
+                            egui::TextEdit::singleline(&mut self.out_dir)
+                                .desired_width(ui.available_width())
+                                .font(egui::TextStyle::Small),
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                    }
                 });
             });
 
@@ -846,13 +896,21 @@ impl App {
                 } else {
                     OutputFormat::Mp3
                 };
+                changed = true;
             }
             if self.lossless {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     ui.add_enabled_ui(!self.running, |ui| {
-                        ui.selectable_value(&mut self.format, OutputFormat::Flac, "FLAC");
-                        ui.selectable_value(&mut self.format, OutputFormat::Wav, "WAV");
+                        let flac = ui
+                            .selectable_value(&mut self.format, OutputFormat::Flac, "FLAC")
+                            .changed();
+                        let wav = ui
+                            .selectable_value(&mut self.format, OutputFormat::Wav, "WAV")
+                            .changed();
+                        if flac || wav {
+                            changed = true;
+                        }
                     });
                 });
             }
@@ -875,19 +933,30 @@ impl App {
             ui.collapsing("Options avancées", |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Workers").size(11.0).color(MUTED));
-                    ui.add_enabled(
-                        !self.running,
-                        egui::Slider::new(&mut self.concurrency, 1..=8).show_value(true),
-                    );
+                    if ui
+                        .add_enabled(
+                            !self.running,
+                            egui::Slider::new(&mut self.concurrency, 1..=8).show_value(true),
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                    }
                 });
                 ui.add_space(4.0);
                 ui.add_enabled_ui(!self.running, |ui| {
-                    ui.checkbox(&mut self.embed_cover, "Pochette intégrée");
+                    if ui.checkbox(&mut self.embed_cover, "Pochette intégrée").changed() {
+                        changed = true;
+                    }
                 });
             });
 
             let _ = ctx;
         });
+
+        if changed {
+            self.save_settings();
+        }
     }
 
     // ----- Zone principale ------------------------------------------------

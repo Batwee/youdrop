@@ -148,8 +148,8 @@ pub fn playlist_directory_name(playlist_name: &str, ascii_only: bool) -> String 
 
 /// Nom du fichier de rapport : `report_<playlist>_<date>_<qualité>.json`.
 ///
-/// Le rapport est écrit à la racine du dossier de sortie (hors du dossier de la
-/// playlist) et horodaté à la date d'export.
+/// Le rapport est écrit dans le dossier de la playlist et horodaté à la date
+/// d'export.
 pub fn report_file_name(playlist_name: &str, format: OutputFormat, ascii_only: bool) -> String {
     let stem = sanitize(playlist_name, ascii_only);
     let date = chrono::Local::now().format("%Y-%m-%d");

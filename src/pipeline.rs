@@ -195,14 +195,14 @@ impl Pipeline {
         report.tracks = reports;
         let report = report.finalize();
 
-        // Le rapport est écrit à la racine du dossier de sortie (hors du dossier
-        // de la playlist) sous un nom horodaté et qualifié par le format.
+        // Le rapport est écrit dans le dossier de la playlist, sous un nom
+        // horodaté et qualifié par le format.
         let report_name = fs_organizer::report_file_name(
             &playlist.name,
             self.inner.config.format,
             self.inner.config.ascii_filenames,
         );
-        let report_path = root.join(report_name);
+        let report_path = output_dir.join(report_name);
         report.write_json(&report_path)?;
         self.inner.emit(PipelineEvent::ReportWritten {
             path: report_path,
@@ -893,10 +893,9 @@ mod tests {
         assert!(playlist_dir.join("01 - John Lennon - Imagine.mp3").exists());
         assert!(playlist_dir.join("02 - Coldplay - Yellow.mp3").exists());
 
-        // Le rapport vit à la racine du dossier de sortie, hors du dossier de la
-        // playlist, sous un nom horodaté et qualifié par le format.
-        assert!(!playlist_dir.join("report.json").exists());
-        let reports: Vec<_> = std::fs::read_dir(dir.path())
+        // Le rapport vit dans le dossier de la playlist, sous un nom horodaté et
+        // qualifié par le format.
+        let reports: Vec<_> = std::fs::read_dir(&playlist_dir)
             .unwrap()
             .filter_map(|entry| entry.ok())
             .filter(|entry| {

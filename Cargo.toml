@@ -1,6 +1,6 @@
 [package]
 name = "youdrop"
-version = "0.2.2"
+version = "0.2.3"
 edition = "2021"
 rust-version = "1.82"
 description = "Récupère les métadonnées d'une playlist YouTube et construit un dossier audio structuré et taggé."

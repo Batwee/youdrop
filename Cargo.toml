@@ -32,6 +32,8 @@ async-trait = "0.1"
 lofty = "0.22"
 # Emplacements natifs.
 directories = "5"
+# Langue du système (lit la source native de chaque OS, sans dépendance lourde).
+sys-locale = "0.3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

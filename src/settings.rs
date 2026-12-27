@@ -14,6 +14,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::Lang;
 use youdrop::config::OutputFormat;
 
 /// Réglages que l'utilisateur retrouve d'un lancement à l'autre.
@@ -31,6 +32,8 @@ pub struct Settings {
     pub concurrency: Option<u32>,
     /// Intégration de la pochette dans les fichiers.
     pub embed_cover: Option<bool>,
+    /// Langue choisie ; langue du système au premier lancement.
+    pub lang: Option<Lang>,
 }
 
 impl Settings {
@@ -76,6 +79,7 @@ mod tests {
             format: Some(OutputFormat::Flac),
             concurrency: Some(4),
             embed_cover: Some(false),
+            lang: Some(Lang::Es),
         };
         let raw = serde_json::to_string(&settings).expect("sérialisation");
         let parsed: Settings = serde_json::from_str(&raw).expect("désérialisation");
@@ -83,6 +87,7 @@ mod tests {
         assert_eq!(parsed.format, Some(OutputFormat::Flac));
         assert_eq!(parsed.concurrency, Some(4));
         assert_eq!(parsed.embed_cover, Some(false));
+        assert_eq!(parsed.lang, Some(Lang::Es));
     }
 
     #[test]

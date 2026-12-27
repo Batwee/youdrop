@@ -21,6 +21,11 @@ use youdrop::report::ReportSummary;
 use youdrop::youtube::YouTubeClient;
 use youdrop::Error;
 
+use crate::i18n::{
+    tr, tr_fmt, CLI_HELP_ASCII, CLI_HELP_CONCURRENCY, CLI_HELP_FORMAT, CLI_HELP_LAYOUT,
+    CLI_HELP_NAMING, CLI_HELP_NO_COVER, CLI_HELP_OUT, CLI_HELP_OVERWRITE, CLI_HELP_URL,
+};
+
 /// Message affiché lorsqu'aucune source audio n'est configurée.
 pub const NO_PROVIDER_HELP: &str = "\
 Aucune source audio n'est configurée.
@@ -36,42 +41,33 @@ télécharger l'audio ; définissez YOUDROP_YTDLP= (vide) pour le désactiver.";
 
 /// Récupère les métadonnées d'une playlist YouTube et construit un dossier taggé.
 #[derive(Debug, Parser)]
-#[command(name = "youdrop", version, about = "Récupère une playlist YouTube depuis son lien et produit un dossier audio taggé.")]
+#[command(name = "youdrop", version, about = crate::i18n::tr(crate::i18n::CLI_ABOUT))]
 pub struct Cli {
-    /// Lien de la playlist YouTube (ou son identifiant). Sans cette option, l'interface graphique s'ouvre.
-    #[arg(long, short = 'u', value_name = "URL")]
+    #[arg(long, short = 'u', value_name = "URL", help = tr(CLI_HELP_URL))]
     pub url: Option<String>,
 
-    /// Dossier racine de sortie (le dossier de la playlist y est créé).
-    #[arg(long, short = 'o', value_name = "DIR")]
+    #[arg(long, short = 'o', value_name = "DIR", help = tr(CLI_HELP_OUT))]
     pub out: Option<PathBuf>,
 
-    /// Conteneur visé (aucun transcodage : l'extension suit la source).
-    #[arg(long, short = 'f', value_enum, value_name = "FORMAT")]
+    #[arg(long, short = 'f', value_enum, value_name = "FORMAT", help = tr(CLI_HELP_FORMAT))]
     pub format: Option<FormatArg>,
 
-    /// Nombre de pistes traitées simultanément (1 à 8).
-    #[arg(long, short = 'c', value_name = "N")]
+    #[arg(long, short = 'c', value_name = "N", help = tr(CLI_HELP_CONCURRENCY))]
     pub concurrency: Option<usize>,
 
-    /// Schéma de nommage des fichiers.
-    #[arg(long, value_enum, value_name = "SCHEME")]
+    #[arg(long, value_enum, value_name = "SCHEME", help = tr(CLI_HELP_NAMING))]
     pub naming: Option<NamingArg>,
 
-    /// Rangement en sous-dossiers.
-    #[arg(long, value_enum, value_name = "LAYOUT")]
+    #[arg(long, value_enum, value_name = "LAYOUT", help = tr(CLI_HELP_LAYOUT))]
     pub layout: Option<LayoutArg>,
 
-    /// Translittère les noms de fichiers en ASCII.
-    #[arg(long)]
+    #[arg(long, help = tr(CLI_HELP_ASCII))]
     pub ascii: bool,
 
-    /// N'intègre pas la pochette dans les fichiers.
-    #[arg(long)]
+    #[arg(long, help = tr(CLI_HELP_NO_COVER))]
     pub no_cover: bool,
 
-    /// Écrase les fichiers déjà présents.
-    #[arg(long)]
+    #[arg(long, help = tr(CLI_HELP_OVERWRITE))]
     pub overwrite: bool,
 }
 
@@ -122,17 +118,13 @@ impl From<NamingArg> for NamingScheme {
 /// Rangement en sous-dossiers, exposé au CLI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum LayoutArg {
-    /// Liste plate.
-    #[value(name = "flat")]
+    #[value(name = "flat", help = tr("Liste plate."))]
     Flat,
-    /// Un sous-dossier par artiste.
-    #[value(name = "artist")]
+    #[value(name = "artist", help = tr("Un sous-dossier par artiste."))]
     Artist,
-    /// Un sous-dossier par album.
-    #[value(name = "album")]
+    #[value(name = "album", help = tr("Un sous-dossier par album."))]
     Album,
-    /// Un sous-dossier `Artiste/Album`.
-    #[value(name = "artist-album")]
+    #[value(name = "artist-album", help = tr("Un sous-dossier `Artiste/Album`."))]
     ArtistAlbum,
 }
 
@@ -184,7 +176,10 @@ pub fn run(cli: Cli) -> ExitCode {
     let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
         Ok(runtime) => runtime,
         Err(error) => {
-            eprintln!("Impossible de démarrer le runtime asynchrone : {error}");
+            eprintln!(
+                "{}",
+                tr_fmt("Impossible de démarrer le runtime asynchrone : {}", &[&error])
+            );
             return ExitCode::FAILURE;
         }
     };
@@ -193,13 +188,19 @@ pub fn run(cli: Cli) -> ExitCode {
 
 async fn run_async(cli: Cli) -> ExitCode {
     let Some(url) = cli.url.clone().filter(|url| !url.trim().is_empty()) else {
-        eprintln!("Aucune source fournie : passez --url, ou lancez l'interface graphique.");
+        eprintln!(
+            "{}",
+            tr("Aucune source fournie : passez --url, ou lancez l'interface graphique.")
+        );
         return ExitCode::from(2);
     };
 
     let config = cli.to_config();
     if let Err(error) = config.validate() {
-        eprintln!("Configuration invalide : {}", describe_error(&error));
+        eprintln!(
+            "{}",
+            tr_fmt("Configuration invalide : {}", &[&describe_error(&error)])
+        );
         return ExitCode::FAILURE;
     }
 
@@ -207,26 +208,41 @@ async fn run_async(cli: Cli) -> ExitCode {
     let registry = match registry_from_config(&provider_config, config.format).await {
         Ok(registry) => Arc::new(registry),
         Err(error) => {
-            eprintln!("Chargement des providers impossible : {}", describe_error(&error));
+            eprintln!(
+                "{}",
+                tr_fmt("Chargement des providers impossible : {}", &[&describe_error(&error)])
+            );
             return ExitCode::FAILURE;
         }
     };
     if registry.is_empty() {
-        eprintln!("{NO_PROVIDER_HELP}");
+        eprintln!("{}", tr(NO_PROVIDER_HELP));
         return ExitCode::FAILURE;
     }
-    println!("Providers actifs : {}", registry.names().join(", "));
+    println!(
+        "{}",
+        tr_fmt("Providers actifs : {}", &[&registry.names().join(", ")])
+    );
 
     // Métadonnées : la playlist YouTube est résolue depuis son lien via yt-dlp.
     let client = YouTubeClient::from_env();
     let playlist = match client.fetch_playlist(&url).await {
         Ok(playlist) => playlist,
         Err(error) => {
-            eprintln!("Récupération de la playlist impossible : {}", describe_error(&error));
+            eprintln!(
+                "{}",
+                tr_fmt("Récupération de la playlist impossible : {}", &[&describe_error(&error)])
+            );
             return ExitCode::FAILURE;
         }
     };
-    println!("Playlist « {} » : {} piste(s).", playlist.name, playlist.tracks.len());
+    println!(
+        "{}",
+        tr_fmt(
+            "Playlist « {} » : {} piste(s).",
+            &[&playlist.name, &playlist.tracks.len()]
+        )
+    );
 
     let (events_tx, mut events_rx) = mpsc::unbounded_channel();
     let cancel = CancellationToken::new();
@@ -236,7 +252,7 @@ async fn run_async(cli: Cli) -> ExitCode {
         let cancel = cancel.clone();
         tokio::spawn(async move {
             if tokio::signal::ctrl_c().await.is_ok() {
-                eprintln!("\nAnnulation demandée…");
+                eprintln!("\n{}", tr("Annulation demandée…"));
                 cancel.cancel();
             }
         });
@@ -245,7 +261,10 @@ async fn run_async(cli: Cli) -> ExitCode {
     let pipeline = match Pipeline::new(config, registry, Some(events_tx), cancel.clone()) {
         Ok(pipeline) => pipeline,
         Err(error) => {
-            eprintln!("Initialisation du pipeline impossible : {}", describe_error(&error));
+            eprintln!(
+                "{}",
+                tr_fmt("Initialisation du pipeline impossible : {}", &[&describe_error(&error)])
+            );
             return ExitCode::FAILURE;
         }
     };
@@ -264,7 +283,10 @@ async fn run_async(cli: Cli) -> ExitCode {
         Ok(report) => {
             println!();
             print_summary(&report.summary);
-            println!("Dossier de sortie : {}", report.output_dir);
+            println!(
+                "{}",
+                tr_fmt("Dossier de sortie : {}", &[&report.output_dir])
+            );
             if report.summary.failed > 0 {
                 ExitCode::from(1)
             } else {
@@ -272,7 +294,10 @@ async fn run_async(cli: Cli) -> ExitCode {
             }
         }
         Err(error) => {
-            eprintln!("Échec du traitement : {}", describe_error(&error));
+            eprintln!(
+                "{}",
+                tr_fmt("Échec du traitement : {}", &[&describe_error(&error)])
+            );
             ExitCode::FAILURE
         }
     }
@@ -281,34 +306,59 @@ async fn run_async(cli: Cli) -> ExitCode {
 fn print_event(event: &PipelineEvent) {
     match event {
         PipelineEvent::PlaylistResolved { name, total } => {
-            println!("Playlist « {name} » : {total} piste(s).");
+            println!(
+                "{}",
+                tr_fmt("Playlist « {} » : {} piste(s).", &[name, total])
+            );
         }
         PipelineEvent::TrackStarted { position, title } => {
-            println!("  [{position}] résolution de « {title} »…");
+            println!(
+                "{}",
+                tr_fmt("  [{}] résolution de « {} »…", &[position, title])
+            );
         }
         PipelineEvent::TrackResolved {
             position,
             provider,
             score,
         } => {
-            println!("  [{position}] source retenue : {provider} (score {score:.2}).");
+            let score = format!("{score:.2}");
+            println!(
+                "{}",
+                tr_fmt(
+                    "  [{}] source retenue : {} (score {}).",
+                    &[position, provider, &score]
+                )
+            );
         }
         PipelineEvent::TrackAvailable { position, .. } => {
-            println!("  [{position}] fichier téléchargé (écoutable).");
+            println!(
+                "{}",
+                tr_fmt("  [{}] fichier téléchargé (écoutable).", &[position])
+            );
         }
         PipelineEvent::TrackFinished { position, status, .. } => {
-            println!("  [{position}] {}.", status_label(*status));
+            println!(
+                "{}",
+                tr_fmt("  [{}] {}.", &[position, &status_label(*status)])
+            );
         }
         PipelineEvent::ReportWritten { path } => {
-            println!("Rapport écrit : {}", path.display());
+            println!(
+                "{}",
+                tr_fmt("Rapport écrit : {}", &[&path.display()])
+            );
         }
     }
 }
 
 fn print_summary(summary: &ReportSummary) {
     println!(
-        "Terminé : {} réussi(s), {} clip(s) à remplacer, {} échec(s) sur {}.",
-        summary.success, summary.clips, summary.failed, summary.total
+        "{}",
+        tr_fmt(
+            "Terminé : {} réussi(s), {} clip(s) à remplacer, {} échec(s) sur {}.",
+            &[&summary.success, &summary.clips, &summary.failed, &summary.total]
+        )
     );
 }
 
@@ -316,8 +366,8 @@ fn print_summary(summary: &ReportSummary) {
 pub fn status_label(status: youdrop::report::TrackStatus) -> &'static str {
     use youdrop::report::TrackStatus;
     match status {
-        TrackStatus::Success => "réussi",
-        TrackStatus::Failed => "échec",
+        TrackStatus::Success => tr("réussi"),
+        TrackStatus::Failed => tr("échec"),
     }
 }
 
@@ -325,27 +375,32 @@ pub fn status_label(status: youdrop::report::TrackStatus) -> &'static str {
 pub fn describe_error(error: &Error) -> String {
     match error {
         Error::InvalidPlaylistReference(reference) => {
-            format!("Lien de playlist invalide : {reference}")
+            tr_fmt("Lien de playlist invalide : {}", &[reference])
         }
-        Error::EmptyPlaylist => "La playlist ne contient aucune piste exploitable.".to_string(),
-        Error::Http(inner) => format!("Erreur réseau : {inner}"),
-        Error::Json(inner) => format!("Réponse illisible : {inner}"),
-        Error::Io { path, source } => format!("Erreur d'E/S sur {} : {source}", path.display()),
-        Error::Tagging(inner) => format!("Échec d'écriture des tags : {inner}"),
-        Error::ProviderUnavailable(provider) => format!("Provider indisponible : {provider}"),
+        Error::EmptyPlaylist => tr("La playlist ne contient aucune piste exploitable.").to_string(),
+        Error::Http(inner) => tr_fmt("Erreur réseau : {}", &[inner]),
+        Error::Json(inner) => tr_fmt("Réponse illisible : {}", &[inner]),
+        Error::Io { path, source } => {
+            tr_fmt("Erreur d'E/S sur {} : {}", &[&path.display(), &source])
+        }
+        Error::Tagging(inner) => tr_fmt("Échec d'écriture des tags : {}", &[inner]),
+        Error::ProviderUnavailable(provider) => {
+            tr_fmt("Provider indisponible : {}", &[provider])
+        }
         Error::Provider { provider, detail } => {
-            format!("Échec du provider {provider} : {detail}")
+            tr_fmt("Échec du provider {} : {}", &[provider, detail])
         }
         Error::NoSource { position, title } => {
-            format!("Aucune source pour la piste {position} « {title} ».")
+            tr_fmt("Aucune source pour la piste {} « {} ».", &[position, title])
         }
-        Error::ExternalCommand { command, code } => {
-            format!("La commande `{command}` a échoué (code {code}). Vérifiez que yt-dlp est installé.")
-        }
+        Error::ExternalCommand { command, code } => tr_fmt(
+            "La commande `{}` a échoué (code {}). Vérifiez que yt-dlp est installé.",
+            &[command, code],
+        ),
         Error::InvalidPathComponent(component) => {
-            format!("Composant de chemin invalide : {component}")
+            tr_fmt("Composant de chemin invalide : {}", &[component])
         }
-        Error::Cancelled => "Opération annulée.".to_string(),
+        Error::Cancelled => tr("Opération annulée.").to_string(),
     }
 }
 

@@ -29,6 +29,7 @@ use youdrop::report::{ReportSummary, TrackStatus};
 use youdrop::youtube::YouTubeClient;
 
 use crate::cli::{describe_error, Cli, NO_PROVIDER_HELP};
+use crate::i18n::{current_lang, set_lang, tr, tr_fmt, Lang};
 use crate::settings::Settings;
 
 // ---------------------------------------------------------------------------
@@ -156,15 +157,15 @@ enum TrackStage {
 impl TrackStage {
     fn label(self) -> &'static str {
         match self {
-            TrackStage::Waiting => "En attente",
-            TrackStage::Searching => "Recherche yt-dlp",
-            TrackStage::Downloading => "Téléchargement",
+            TrackStage::Waiting => tr("En attente"),
+            TrackStage::Searching => tr("Recherche yt-dlp"),
+            TrackStage::Downloading => tr("Téléchargement"),
             // U+2714 « HEAVY CHECK MARK » : présent dans les polices embarquées
             // d'egui, contrairement à U+2713 « ✓ » qui ne s'affiche pas sur
             // macOS (glyphe absent → carré vide). Rendu identique partout.
-            TrackStage::Done => "✔ Terminé",
-            TrackStage::Clip => "Clip",
-            TrackStage::Failed => "Échec",
+            TrackStage::Done => tr("✔ Terminé"),
+            TrackStage::Clip => tr("Clip"),
+            TrackStage::Failed => tr("Échec"),
         }
     }
 
@@ -324,13 +325,17 @@ struct App {
 }
 
 impl App {
-    fn new(cc: &eframe::CreationContext<'_>, runtime: Runtime, initial: Cli) -> Self {
+    fn new(
+        cc: &eframe::CreationContext<'_>,
+        runtime: Runtime,
+        initial: Cli,
+        settings: Settings,
+    ) -> Self {
         configure_style(&cc.egui_ctx);
         install_symbol_font(&cc.egui_ctx);
         let config = initial.to_config();
         // Réglages enregistrés lors des lancements précédents ; la ligne de
         // commande reste prioritaire sur eux.
-        let settings = Settings::load();
         // Sans dossier imposé en ligne de commande, on reprend celui du dernier
         // lancement, à défaut le Bureau (dans un sous-dossier portant le nom de
         // la playlist).
@@ -425,6 +430,7 @@ impl App {
             format: Some(self.format),
             concurrency: Some(self.concurrency),
             embed_cover: Some(self.embed_cover),
+            lang: Some(current_lang()),
         }
         .save();
     }
@@ -476,7 +482,7 @@ impl App {
                 .map(|(index, _)| index)
                 .collect();
             if indices.is_empty() {
-                let message = "Sélectionnez au moins un titre à convertir.".to_string();
+                let message = tr("Sélectionnez au moins un titre à convertir.").to_string();
                 self.error = Some(message.clone());
                 self.set_toast(ctx, message);
                 return;
@@ -500,7 +506,7 @@ impl App {
             self.started.clear();
             PlaylistSource::Youtube(self.url.trim().to_string())
         } else {
-            let message = "Collez le lien d'une playlist YouTube pour commencer.";
+            let message = tr("Collez le lien d'une playlist YouTube pour commencer.");
             self.error = Some(message.to_string());
             self.set_toast(ctx, message);
             return;
@@ -559,11 +565,11 @@ impl App {
                         }
                         let message = match status {
                             TrackStatus::Success if is_clip => {
-                                "Piste remplacée, mais la source reste un clip.".to_string()
+                                tr("Piste remplacée, mais la source reste un clip.").to_string()
                             }
-                            TrackStatus::Success => "Piste remplacée.".to_string(),
+                            TrackStatus::Success => tr("Piste remplacée.").to_string(),
                             TrackStatus::Failed => diagnostic
-                                .unwrap_or_else(|| "Le remplacement a échoué.".to_string()),
+                                .unwrap_or_else(|| tr("Le remplacement a échoué.").to_string()),
                         };
                         self.set_toast(ctx, message);
                     }
@@ -591,9 +597,9 @@ impl App {
                     self.summary = Some(summary);
                     self.set_toast(
                         ctx,
-                        format!(
+                        tr_fmt(
                             "Terminé : {} réussi(s), {} clip(s) à remplacer, {} échec(s).",
-                            summary.success, summary.clips, summary.failed
+                            &[&summary.success, &summary.clips, &summary.failed],
                         ),
                     );
                 }
@@ -835,21 +841,38 @@ impl App {
         let mut changed = false;
         card(ui, |ui| {
             ui.label(
-                RichText::new("Paramètres d'export")
+                RichText::new(tr("Paramètres d'export"))
                     .size(14.0)
                     .strong()
                     .color(WHITE),
             );
             ui.add_space(8.0);
 
-            ui.label(RichText::new("Dossier de sortie").size(11.0).color(MUTED));
+            ui.label(RichText::new(tr("Langue")).size(11.0).color(MUTED));
+            egui::ComboBox::from_id_salt("language")
+                .width(ui.available_width())
+                .selected_text(current_lang().label())
+                .show_ui(ui, |ui| {
+                    for lang in Lang::ALL {
+                        if ui
+                            .selectable_label(current_lang() == lang, lang.label())
+                            .clicked()
+                        {
+                            set_lang(lang);
+                            changed = true;
+                        }
+                    }
+                });
+
+            ui.add_space(10.0);
+            ui.label(RichText::new(tr("Dossier de sortie")).size(11.0).color(MUTED));
             ui.horizontal(|ui| {
                 // Le bouton est posé **en premier**, depuis la droite : le champ
                 // ne prend ensuite que la place restante. La rangée ne peut donc
                 // jamais déborder de la section — un débordement rognerait les
                 // congés droits du cadre (qui paraîtraient alors carrés).
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if styled_button(ui, "Changer", GHOST_BUTTON, !self.running).clicked() {
+                    if styled_button(ui, tr("Changer"), GHOST_BUTTON, !self.running).clicked() {
                         if let Some(dir) = rfd::FileDialog::new()
                             .set_directory(&self.out_dir)
                             .pick_folder()
@@ -873,7 +896,7 @@ impl App {
             });
 
             ui.add_space(10.0);
-            ui.label(RichText::new("Format de fichier").size(11.0).color(MUTED));
+            ui.label(RichText::new(tr("Format de fichier")).size(11.0).color(MUTED));
             ui.label(
                 RichText::new("MP3 • 320 kbit/s")
                     .size(12.0)
@@ -886,7 +909,7 @@ impl App {
                     !self.running,
                     egui::Checkbox::new(
                         &mut self.lossless,
-                        "Variante sans perte (WAV / FLAC)",
+                        tr("Variante sans perte (WAV / FLAC)"),
                     ),
                 )
                 .changed()
@@ -922,17 +945,20 @@ impl App {
                 .inner_margin(egui::Margin::symmetric(8.0, 6.0))
                 .show(ui, |ui| {
                     ui.label(
-                        RichText::new(format!("Artiste - Titre.{}", self.format.external_audio_format()))
-                            .size(11.0)
-                            .monospace()
-                            .color(MUTED),
+                        RichText::new(tr_fmt(
+                            "Artiste - Titre.{}",
+                            &[&self.format.external_audio_format()],
+                        ))
+                        .size(11.0)
+                        .monospace()
+                        .color(MUTED),
                     );
                 });
 
             ui.add_space(6.0);
-            ui.collapsing("Options avancées", |ui| {
+            ui.collapsing(tr("Options avancées"), |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Workers").size(11.0).color(MUTED));
+                    ui.label(RichText::new(tr("Workers")).size(11.0).color(MUTED));
                     if ui
                         .add_enabled(
                             !self.running,
@@ -945,7 +971,7 @@ impl App {
                 });
                 ui.add_space(4.0);
                 ui.add_enabled_ui(!self.running, |ui| {
-                    if ui.checkbox(&mut self.embed_cover, "Pochette intégrée").changed() {
+                    if ui.checkbox(&mut self.embed_cover, tr("Pochette intégrée")).changed() {
                         changed = true;
                     }
                 });
@@ -1006,13 +1032,13 @@ impl App {
                 // partagent la même marge interne, donc leurs bords inférieurs
                 // s'alignent aussi.
                 ui.set_min_height(HEADER_CONTENT_HEIGHT);
-                ui.label(RichText::new("Lien de la playlist YouTube").size(11.0).color(MUTED));
+                ui.label(RichText::new(tr("Lien de la playlist YouTube")).size(11.0).color(MUTED));
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     // Le bouton est posé **en premier**, depuis la droite : le
                     // champ ne prend ensuite que la place restante.
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if styled_button(ui, "Ouvrir YouTube", GHOST_BUTTON, true).clicked() {
+                        if styled_button(ui, tr("Ouvrir YouTube"), GHOST_BUTTON, true).clicked() {
                             open_url("https://www.youtube.com/");
                         }
                         ui.add_enabled(
@@ -1033,7 +1059,7 @@ impl App {
             // Léger retrait pour que le bouton tombe exactement sur l'axe des
             // autres éléments de la colonne.
             ui.add_space(3.0);
-            if styled_button(ui, "Charger une playlist démo", GHOST_BUTTON, !self.running).clicked() {
+            if styled_button(ui, tr("Charger une playlist démo"), GHOST_BUTTON, !self.running).clicked() {
                 self.load_demo();
             }
         });
@@ -1052,14 +1078,14 @@ impl App {
                     upload_icon(ui, self.dropzone_hovered);
                     ui.add_space(8.0);
                     ui.label(
-                        RichText::new("Collez le lien d'une playlist YouTube ci-dessus")
+                        RichText::new(tr("Collez le lien d'une playlist YouTube ci-dessus"))
                             .size(16.0)
                             .strong()
                             .color(WHITE),
                     );
                     ui.add_space(4.0);
                     ui.label(
-                        RichText::new("Ex. https://www.youtube.com/playlist?list=… — les titres, durées et miniatures sont récupérés automatiquement via yt-dlp")
+                        RichText::new(tr("Ex. https://www.youtube.com/playlist?list=… — les titres, durées et miniatures sont récupérés automatiquement via yt-dlp"))
                             .size(11.0)
                             .color(MUTED),
                     );
@@ -1091,18 +1117,18 @@ impl App {
                     ui.vertical(|ui| {
                         ui.label(RichText::new(&label).size(18.0).strong().color(WHITE));
                         ui.label(
-                            RichText::new(format!(
-                                "{selected} / {total} titres sélectionnés  •  {}  •  {out_dir}",
-                                format_total_duration(duration)
+                            RichText::new(tr_fmt(
+                                "{} / {} titres sélectionnés  •  {}  •  {}",
+                                &[&selected, &total, &format_total_duration(duration), &out_dir],
                             ))
                             .size(11.0)
                             .color(MUTED),
                         );
                         if let Some(summary) = summary {
                             ui.label(
-                                RichText::new(format!(
+                                RichText::new(tr_fmt(
                                     "{} réussi(s)  •  {} clip(s)  •  {} échec(s)",
-                                    summary.success, summary.clips, summary.failed
+                                    &[&summary.success, &summary.clips, &summary.failed],
                                 ))
                                 .size(11.0)
                                 .color(BRAND_TEXT),
@@ -1111,7 +1137,7 @@ impl App {
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         // Efface la playlist et réaffiche la zone de saisie du lien.
-                        if styled_button(ui, "Charger une autre", GHOST_BUTTON, !running).clicked() {
+                        if styled_button(ui, tr("Charger une autre"), GHOST_BUTTON, !running).clicked() {
                             self.clear();
                         }
                     });
@@ -1134,25 +1160,25 @@ impl App {
             let (rect, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
             ui.painter().circle_filled(rect.center(), 4.5, dot);
             let status = if running {
-                "Téléchargement en cours…"
+                tr("Téléchargement en cours…")
             } else {
-                "Prêt — Aucun téléchargement en cours"
+                tr("Prêt — Aucun téléchargement en cours")
             };
             ui.label(RichText::new(status).size(12.0).color(WHITE));
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if running {
-                    if styled_button(ui, "Arrêter le téléchargement", danger_button(), true)
+                    if styled_button(ui, tr("Arrêter le téléchargement"), danger_button(), true)
                         .clicked()
                     {
                         self.confirm_stop = true;
                     }
-                } else if styled_button(ui, "Lancer le téléchargement", PRIMARY_BUTTON, can_start)
+                } else if styled_button(ui, tr("Lancer le téléchargement"), PRIMARY_BUTTON, can_start)
                     .clicked()
                 {
                     self.start(ctx);
                 }
-                if styled_button(ui, "Ouvrir le dossier", GHOST_BUTTON, has_report.is_some())
+                if styled_button(ui, tr("Ouvrir le dossier"), GHOST_BUTTON, has_report.is_some())
                     .clicked()
                 {
                     if let Some(dir) = &has_report {
@@ -1168,30 +1194,33 @@ impl App {
         if !self.confirm_stop {
             return;
         }
-        egui::Window::new("Arrêter le téléchargement")
+        egui::Window::new(tr("Arrêter le téléchargement"))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
                 ui.label(
-                    RichText::new("Êtes-vous sûr de vouloir arrêter le téléchargement ?")
+                    RichText::new(tr("Êtes-vous sûr de vouloir arrêter le téléchargement ?"))
                         .size(13.0)
                         .color(WHITE),
                 );
                 ui.add_space(4.0);
                 ui.label(
-                    RichText::new("Les pistes déjà terminées sont conservées.")
+                    RichText::new(tr("Les pistes déjà terminées sont conservées."))
                         .size(11.0)
                         .color(MUTED),
                 );
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    if styled_button(ui, "Oui, arrêter", danger_button(), true).clicked() {
+                    if styled_button(ui, tr("Oui, arrêter"), danger_button(), true).clicked() {
                         self.cancel.cancel();
                         self.confirm_stop = false;
-                        self.set_toast(ctx, "Arrêt demandé : les pistes en cours se terminent.");
+                        self.set_toast(
+                            ctx,
+                            tr("Arrêt demandé : les pistes en cours se terminent."),
+                        );
                     }
-                    if styled_button(ui, "Annuler", GHOST_BUTTON, true).clicked() {
+                    if styled_button(ui, tr("Annuler"), GHOST_BUTTON, true).clicked() {
                         self.confirm_stop = false;
                     }
                 });
@@ -1208,11 +1237,11 @@ impl App {
         };
         let percent = (fraction * 100.0).round() as u32;
         let status = if self.running {
-            "Téléchargement en cours…"
+            tr("Téléchargement en cours…")
         } else if self.summary.is_some() {
-            "Export terminé"
+            tr("Export terminé")
         } else {
-            "Prêt"
+            tr("Prêt")
         };
 
         section_frame()
@@ -1222,7 +1251,7 @@ impl App {
                     ui.label(RichText::new(status).size(12.0).color(WHITE));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(
-                            RichText::new(format!("{done} / {total} terminés ({percent}%)"))
+                            RichText::new(tr_fmt("{} / {} terminés ({}%)", &[&done, &total, &percent]))
                                 .size(11.0)
                                 .color(MUTED),
                         );
@@ -1275,13 +1304,13 @@ impl App {
                                 {
                                     toggle_all = true;
                                 }
-                                header_label(ui, "SOURCE");
+                                header_label(ui, tr("SOURCE"));
                                 header_label(ui, "#");
-                                header_label(ui, "TITRE / ARTISTE");
-                                header_label(ui, "ALBUM");
-                                header_label(ui, "DURÉE");
-                                header_label(ui, "STATUT");
-                                header_label(ui, "FICHIER");
+                                header_label(ui, tr("TITRE / ARTISTE"));
+                                header_label(ui, tr("ALBUM"));
+                                header_label(ui, tr("DURÉE"));
+                                header_label(ui, tr("STATUT"));
+                                header_label(ui, tr("FICHIER"));
                                 elastic_column(ui);
                                 ui.end_row();
 
@@ -1554,7 +1583,7 @@ async fn run_job(
         Err(error) => return WorkerMessage::Failed(describe_error(&error)),
     };
     if registry.is_empty() {
-        return WorkerMessage::Failed(NO_PROVIDER_HELP.to_string());
+        return WorkerMessage::Failed(tr(NO_PROVIDER_HELP).to_string());
     }
 
     let playlist = match source {
@@ -1622,7 +1651,7 @@ async fn run_single_job(
         Err(error) => return failure(describe_error(&error)),
     };
     if registry.is_empty() {
-        return failure(NO_PROVIDER_HELP.to_string());
+        return failure(tr(NO_PROVIDER_HELP).to_string());
     }
 
     let pipeline = match Pipeline::new(config, registry, None, cancel) {
@@ -1644,11 +1673,14 @@ async fn run_single_job(
 }
 
 /// Point d'entrée du mode graphique.
-pub fn run(initial: Cli) -> ExitCode {
+pub fn run(initial: Cli, settings: Settings) -> ExitCode {
     let runtime = match Runtime::new() {
         Ok(runtime) => runtime,
         Err(error) => {
-            eprintln!("Impossible de démarrer le runtime asynchrone : {error}");
+            eprintln!(
+                "{}",
+                tr_fmt("Impossible de démarrer le runtime asynchrone : {}", &[&error])
+            );
             return ExitCode::FAILURE;
         }
     };
@@ -1677,13 +1709,13 @@ pub fn run(initial: Cli) -> ExitCode {
     let result = eframe::run_native(
         "YouDrop",
         options,
-        Box::new(move |cc| Ok(Box::new(App::new(cc, runtime, initial)))),
+        Box::new(move |cc| Ok(Box::new(App::new(cc, runtime, initial, settings)))),
     );
 
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("Erreur d'interface : {error}");
+            eprintln!("{}", tr_fmt("Erreur d'interface : {}", &[&error]));
             ExitCode::FAILURE
         }
     }
@@ -2464,7 +2496,7 @@ fn thumbnail_cell(
                         .sense(egui::Sense::click()),
                 )
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text("Ouvrir la vidéo source");
+                .on_hover_text(tr("Ouvrir la vidéo source"));
             if response.clicked() {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(url.to_owned()));
             }
@@ -2476,7 +2508,7 @@ fn thumbnail_cell(
             let (_rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
             let response = response
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text("Ouvrir la vidéo source");
+                .on_hover_text(tr("Ouvrir la vidéo source"));
             if response.clicked() {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(url.to_owned()));
             }
@@ -2517,11 +2549,11 @@ fn row_actions(
     ui.horizontal(|ui| {
         if row.busy {
             ui.add(egui::Spinner::new().size(12.0).color(SKY));
-            ui.label(RichText::new("Remplacement…").size(11.0).color(SKY));
+            ui.label(RichText::new(tr("Remplacement…")).size(11.0).color(SKY));
             return;
         }
         if row.has_file() {
-            if styled_button(ui, "▶ Écouter", GHOST_BUTTON, true).clicked() {
+            if styled_button(ui, tr("▶ Écouter"), GHOST_BUTTON, true).clicked() {
                 if let Some(path) = &row.output_path {
                     actions.push(RowAction::Open(path.clone()));
                 }
@@ -2529,15 +2561,15 @@ fn row_actions(
             // Sur un clip détecté, « Remplacer » recherche la version
             // audio/musicale uniquement (YouTube Music).
             let label = if row.is_clip {
-                "↻ Remplacer (audio)"
+                tr("↻ Remplacer (audio)")
             } else {
-                "↻ Remplacer"
+                tr("↻ Remplacer")
             };
             if styled_button(ui, label, GHOST_BUTTON, !running).clicked() {
                 actions.push(RowAction::Redownload(index, row.is_clip));
             }
         } else if row.stage == TrackStage::Failed {
-            if styled_button(ui, "↻ Réessayer", GHOST_BUTTON, !running).clicked() {
+            if styled_button(ui, tr("↻ Réessayer"), GHOST_BUTTON, !running).clicked() {
                 actions.push(RowAction::Redownload(index, false));
             }
         } else {

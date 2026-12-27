@@ -11,6 +11,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod cli;
+mod i18n;
 mod settings;
 mod ui;
 
@@ -25,11 +26,16 @@ fn main() -> std::process::ExitCode {
 
     init_tracing();
 
+    // Réglages et langue : la langue enregistrée prime, sinon celle du système
+    // (anglais si l'OS parle une langue non prise en charge).
+    let settings = settings::Settings::load();
+    i18n::set_lang(settings.lang.unwrap_or_else(i18n::os_lang));
+
     let cli = Cli::parse();
     if cli.url.is_some() {
         cli::run(cli)
     } else {
-        ui::run(cli)
+        ui::run(cli, settings)
     }
 }
 
